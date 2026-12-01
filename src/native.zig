@@ -5,6 +5,7 @@ const Window = @import("Window.zig");
 const Monitor = @import("Monitor.zig");
 
 const internal_debug = @import("internal_debug.zig");
+const c = @import("c.zig").c;
 
 pub const BackendOptions = struct {
     win32: bool = false,
@@ -38,22 +39,43 @@ pub const BackendOptions = struct {
 /// The chosen backends must match those the library was compiled for. Failure to do so
 /// will cause a link-time error.
 pub fn Native(comptime options: BackendOptions) type {
-    const native = @cImport({
-        @cDefine("GLFW_INCLUDE_VULKAN", "1");
-        @cDefine("GLFW_INCLUDE_NONE", "1");
-        if (options.win32) @cDefine("GLFW_EXPOSE_NATIVE_WIN32", "1");
-        if (options.wgl) @cDefine("GLFW_EXPOSE_NATIVE_WGL", "1");
-        if (options.cocoa) @cDefine("GLFW_EXPOSE_NATIVE_COCOA", "1");
-        if (options.nsgl) @cDefine("GLFW_EXPOSE_NATIVE_NGSL", "1");
-        if (options.x11) @cDefine("GLFW_EXPOSE_NATIVE_X11", "1");
-        if (options.glx) @cDefine("GLFW_EXPOSE_NATIVE_GLX", "1");
-        if (options.wayland) @cDefine("GLFW_EXPOSE_NATIVE_WAYLAND", "1");
-        if (options.egl) @cDefine("GLFW_EXPOSE_NATIVE_EGL", "1");
-        if (options.osmesa) @cDefine("GLFW_EXPOSE_NATIVE_OSMESA", "1");
-        @cDefine("__kernel_ptr_semantics", "");
-        @cInclude("GLFW/glfw3.h");
-        @cInclude("GLFW/glfw3native.h");
-    });
+    // The native functions are declared here directly instead of translating
+    // `GLFW/glfw3native.h`, which would require each platform's own headers
+    // (windows.h, X11, Wayland, EGL, ...). Platform handle types are opaque
+    // pointers or X11 XIDs (`unsigned long`). Only functions that are used get
+    // referenced, so an unsupported backend still fails at link time.
+    _ = options;
+    const native = struct {
+        const GLFWmonitor = c.GLFWmonitor;
+        const GLFWwindow = c.GLFWwindow;
+        const GLFW_TRUE = c.GLFW_TRUE;
+        const kCGNullDirectDisplay: u32 = 0;
+
+        extern fn glfwGetWin32Adapter(monitor: ?*GLFWmonitor) ?[*:0]const u8;
+        extern fn glfwGetWin32Monitor(monitor: ?*GLFWmonitor) ?[*:0]const u8;
+        extern fn glfwGetWin32Window(window: ?*GLFWwindow) ?*anyopaque;
+        extern fn glfwGetWGLContext(window: ?*GLFWwindow) ?std.os.windows.HGLRC;
+        extern fn glfwGetCocoaMonitor(monitor: ?*GLFWmonitor) u32;
+        extern fn glfwGetCocoaWindow(window: ?*GLFWwindow) ?*anyopaque;
+        extern fn glfwGetNSGLContext(window: ?*GLFWwindow) ?*anyopaque;
+        extern fn glfwGetX11Display() ?*anyopaque;
+        extern fn glfwGetX11Adapter(monitor: ?*GLFWmonitor) c_ulong;
+        extern fn glfwGetX11Monitor(monitor: ?*GLFWmonitor) c_ulong;
+        extern fn glfwGetX11Window(window: ?*GLFWwindow) c_ulong;
+        extern fn glfwSetX11SelectionString(string: [*:0]const u8) void;
+        extern fn glfwGetX11SelectionString() ?[*:0]const u8;
+        extern fn glfwGetGLXContext(window: ?*GLFWwindow) ?*anyopaque;
+        extern fn glfwGetGLXWindow(window: ?*GLFWwindow) c_ulong;
+        extern fn glfwGetWaylandDisplay() ?*anyopaque;
+        extern fn glfwGetWaylandMonitor(monitor: ?*GLFWmonitor) ?*anyopaque;
+        extern fn glfwGetWaylandWindow(window: ?*GLFWwindow) ?*anyopaque;
+        extern fn glfwGetEGLDisplay() ?*anyopaque;
+        extern fn glfwGetEGLContext(window: ?*GLFWwindow) ?*anyopaque;
+        extern fn glfwGetEGLSurface(window: ?*GLFWwindow) ?*anyopaque;
+        extern fn glfwGetOSMesaColorBuffer(window: ?*GLFWwindow, width: *c_int, height: *c_int, format: *c_int, buffer: **anyopaque) c_int;
+        extern fn glfwGetOSMesaDepthBuffer(window: ?*GLFWwindow, width: *c_int, height: *c_int, bytes_per_value: *c_int, buffer: **anyopaque) c_int;
+        extern fn glfwGetOSMesaContext(window: ?*GLFWwindow) ?*anyopaque;
+    };
 
     return struct {
         /// Returns the adapter device name of the specified monitor.
@@ -149,7 +171,7 @@ pub fn Native(comptime options: BackendOptions) type {
         /// Possible errors include glfw.ErrorCode.NoWindowContext.
         ///
         /// thread_safety: This function may be called from any thread. Access is not synchronized.
-        pub fn getNSGLContext(window: Window) u32 {
+        pub fn getNSGLContext(window: Window) ?*anyopaque {
             internal_debug.assertInitialized();
             return native.glfwGetNSGLContext(@as(*native.GLFWwindow, @ptrCast(window.handle)));
         }
@@ -170,8 +192,8 @@ pub fn Native(comptime options: BackendOptions) type {
         /// thread_safety: This function may be called from any thread. Access is not synchronized.
         pub fn getX11Adapter(monitor: Monitor) u32 {
             internal_debug.assertInitialized();
-            const adapter = native.glfwGetX11Adapter(@as(*native.GLFWMonitor, @ptrCast(monitor.handle)));
-            if (adapter != 0) return adapter;
+            const adapter = native.glfwGetX11Adapter(@as(*native.GLFWmonitor, @ptrCast(monitor.handle)));
+            if (adapter != 0) return @intCast(adapter);
             // `glfwGetX11Adapter` returns `0` only for errors
             // but the only potential error is unreachable (NotInitialized)
             unreachable;
@@ -183,7 +205,7 @@ pub fn Native(comptime options: BackendOptions) type {
         pub fn getX11Monitor(monitor: Monitor) u32 {
             internal_debug.assertInitialized();
             const mon = native.glfwGetX11Monitor(@as(*native.GLFWmonitor, @ptrCast(monitor.handle)));
-            if (mon != 0) return mon;
+            if (mon != 0) return @intCast(mon);
             // `glfwGetX11Monitor` returns `0` only for errors
             // but the only potential error is unreachable (NotInitialized)
             unreachable;
@@ -250,7 +272,7 @@ pub fn Native(comptime options: BackendOptions) type {
         pub fn getGLXWindow(window: Window) ?*anyopaque {
             internal_debug.assertInitialized();
             const win = native.glfwGetGLXWindow(@as(*native.GLFWwindow, @ptrCast(window.handle)));
-            if (win != 0) return @as(*anyopaque, @ptrCast(win));
+            if (win != 0) return @ptrFromInt(win);
             return null;
         }
 
@@ -295,8 +317,7 @@ pub fn Native(comptime options: BackendOptions) type {
         /// thread_safety: This function may be called from any thread. Access is not synchronized.
         pub fn getEGLDisplay() *anyopaque {
             internal_debug.assertInitialized();
-            const display = native.glfwGetEGLDisplay();
-            if (display != native.EGL_NO_DISPLAY) return @as(*anyopaque, @ptrCast(display));
+            if (native.glfwGetEGLDisplay()) |display| return display;
             // `glfwGetEGLDisplay` returns `EGL_NO_DISPLAY` only for errors
             // but the only potential error is unreachable (NotInitialized)
             unreachable;
@@ -310,9 +331,7 @@ pub fn Native(comptime options: BackendOptions) type {
         /// thread_safety This function may be called from any thread. Access is not synchronized.
         pub fn getEGLContext(window: Window) ?*anyopaque {
             internal_debug.assertInitialized();
-            const context = native.glfwGetEGLContext(@as(*native.GLFWwindow, @ptrCast(window.handle)));
-            if (context != native.EGL_NO_CONTEXT) return @as(*anyopaque, @ptrCast(context));
-            return null;
+            return native.glfwGetEGLContext(@as(*native.GLFWwindow, @ptrCast(window.handle)));
         }
 
         /// Returns the `EGLSurface` of the specified window.
@@ -322,9 +341,7 @@ pub fn Native(comptime options: BackendOptions) type {
         /// thread_safety This function may be called from any thread. Access is not synchronized.
         pub fn getEGLSurface(window: Window) ?*anyopaque {
             internal_debug.assertInitialized();
-            const surface = native.glfwGetEGLSurface(@as(*native.GLFWwindow, @ptrCast(window.handle)));
-            if (surface != native.EGL_NO_SURFACE) return @as(*anyopaque, @ptrCast(surface));
-            return null;
+            return native.glfwGetEGLSurface(@as(*native.GLFWwindow, @ptrCast(window.handle)));
         }
 
         pub const OSMesaColorBuffer = struct {

@@ -1,5 +1,2 @@
-pub const c = @cImport({
-    @cDefine("GLFW_INCLUDE_VULKAN", "1");
-    @cDefine("GLFW_INCLUDE_NONE", "1");
-    @cInclude("GLFW/glfw3.h");
-});
+/// GLFW C API, translated from `src/c.h` by the build system (see build.zig).
+pub const c = @import("glfw_c");
