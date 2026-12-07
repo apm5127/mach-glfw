@@ -13,8 +13,8 @@
     },
     .dependencies = .{
         .glfw_zig = .{
-            .url = "git+https://github.com/apm5127/glfw.zig.git#fce0c39337ff10bee08368db81efb4a03c36aae4",
-            .hash = "glfw_zig-1.0.0-NrvYo0E9GgBkoIZ6hyOmHdEf76HDb8MWFwZuYgTZJXKe",
+            .url = "git+https://github.com/apm5127/glfw.zig.git?ref=zig-0.18#21430835c00648caecb8737d1457d4dae4d19cfc",
+            .hash = "glfw_zig-1.0.0-NrvYo0M9GgD4gUMsLnRZN1Id021IZm_pkPSGesiy-b3r",
         },
     },
 }
